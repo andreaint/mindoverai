@@ -1,0 +1,27 @@
+{
+  "name": "mindover",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node bin/mindover.js --open",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "host": "node bin/mindover.js",
+    "host:test": "node bin/mindover.js testproject --open"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.3.0",
+    "@modelcontextprotocol/sdk": "^1.32.1",
+    "three": "^0.186.1",
+    "ws": "^8.22.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "vite": "^8.3.5"
+  },
+  "bin": {
+    "mindover": "bin/mindover.js"
+  }
+}

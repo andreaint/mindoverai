@@ -1,0 +1,1567 @@
+:root {
+  --sidebar-width: 240px;
+}
+
+/* Whole-pixel line boxes everywhere (the font's default line height is
+   fractional), so text and anything centred next to it sits on whole pixels.
+   Rules below set explicit px line heights where the look needs one. */
+* {
+  line-height: round(nearest, 1.4em, 1px);
+}
+
+/* Inline text inherits its container's line height. */
+span {
+  line-height: inherit;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--background);
+  font-family: 'Inter', system-ui, sans-serif;
+}
+
+/* The canvas fills everything right of the sidebar. */
+#app {
+  position: fixed;
+  inset: 0 0 0 var(--sidebar-width);
+}
+
+canvas {
+  display: block;
+}
+
+canvas.tool-active {
+  cursor: crosshair;
+}
+
+/* Node overlay: world units = CSS px, transformed to follow the camera */
+
+.node-viewport {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.node-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.node {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  user-select: none;
+}
+
+/* Concept card */
+
+.concept {
+  width: 220px;
+  padding: 10px 12px;
+  border: none;
+  color: var(--node-text);
+}
+
+/* The card's fill and its state ring are pixel-cornered layers (see
+   src/pixel.js): clipping the card itself would clip its hooks. */
+.concept::before,
+.concept::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.concept::before {
+  z-index: -1;
+  background: var(--node);
+  clip-path: var(--px-r10);
+}
+
+/* Under the card's children (fields, hooks, "+" buttons), over its fill. */
+.concept::after {
+  z-index: -1;
+  display: none;
+  background: var(--ring-color);
+  clip-path: var(--px-ring-10-4);
+}
+
+.concept.proposed::after {
+  display: block;
+  --ring-color: var(--proposal);
+  clip-path: var(--px-ring-10-2);
+}
+
+.concept.selected::after,
+.concept.expanded::after {
+  display: block;
+  --ring-color: var(--selection);
+  clip-path: var(--px-ring-10-4);
+}
+
+.concept.expanded {
+  display: flex;
+  flex-direction: column;
+}
+
+
+
+.concept textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  resize: none;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: none;
+  outline: none;
+  overflow-wrap: anywhere;
+  caret-color: var(--accent);
+  pointer-events: none;
+}
+
+.concept.expanded textarea {
+  pointer-events: auto;
+  user-select: text;
+}
+
+.concept textarea::placeholder {
+  color: var(--text-faint);
+}
+
+.concept .concept-title {
+  flex: none;
+  padding-right: 22px; /* room for the expand button */
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.concept .concept-note {
+  margin-top: 8px;
+  padding-top: 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--node-note);
+}
+
+/* Collapsed: the body is a short preview, faded out when clipped. */
+.concept:not(.expanded) .concept-note {
+  max-height: calc(4 * 20px + 9px);
+}
+
+/* Long notes are simply cut off (no soft fade: dry pixels). */
+.concept:not(.expanded) .concept-note.clipped {
+  overflow: hidden;
+}
+
+.concept:not(.expanded) .concept-note.empty {
+  display: none;
+}
+
+/* Expanded: the body fills the card and scrolls. */
+.concept.expanded .concept-note {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.concept-expand {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  clip-path: var(--px-r5);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* Done: the concept's outputs came from its current prompt, so an action
+   graph won't run it again. An 8px dot just left of the expand button,
+   centred on it; it takes the pointer for its tooltip. */
+.concept-done {
+  position: absolute;
+  top: 14px;
+  right: 32px;
+  display: none;
+  width: 8px;
+  height: 8px;
+  background: var(--done);
+  clip-path: var(--px-r4);
+  cursor: help;
+  pointer-events: auto;
+}
+
+.concept.done .concept-done {
+  display: block;
+}
+
+.concept.done .concept-title {
+  padding-right: 32px; /* room for the dot and the expand button */
+}
+
+.concept-expand:hover {
+  background: var(--control-hover);
+}
+
+.concept.expanded .icon-expand,
+.concept:not(.expanded) .icon-collapse {
+  display: none;
+}
+
+.concept-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: none;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  pointer-events: auto;
+  touch-action: none;
+  /* a pixel grip: six 2x2 squares in a corner triangle */
+  --grip: linear-gradient(var(--text-faint), var(--text-faint));
+  background:
+    var(--grip) 11px 11px / 2px 2px no-repeat,
+    var(--grip) 7px 11px / 2px 2px no-repeat,
+    var(--grip) 11px 7px / 2px 2px no-repeat,
+    var(--grip) 3px 11px / 2px 2px no-repeat,
+    var(--grip) 7px 7px / 2px 2px no-repeat,
+    var(--grip) 11px 3px / 2px 2px no-repeat;
+}
+
+.concept-resize:hover {
+  filter: brightness(1.6);
+}
+
+.concept.expanded .concept-resize {
+  display: block;
+}
+
+/* Agent proposals: dashed amber outline and an accept/reject bar */
+
+.concept.proposed::before {
+  background: var(--proposal-background);
+}
+
+.concept-proposal {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  margin: -2px 0 8px;
+  padding-right: 24px; /* clear of the expand button */
+  font-size: 11px;
+  color: var(--proposal);
+}
+
+.concept.proposed .concept-proposal {
+  display: flex;
+}
+
+/* Inside a map the agent proposed, the sidebar row accepts or rejects it all. */
+.concept.proposed.in-proposed-map .concept-proposal {
+  display: none;
+}
+
+.concept-proposal span {
+  flex: 1;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.concept-proposal button {
+  padding: 2px 8px;
+  font: inherit;
+  color: var(--text);
+  background: var(--control);
+  border: none;
+  clip-path: var(--px-r5);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.concept-proposal .proposal-accept:hover {
+  color: var(--success);
+}
+
+.concept-proposal .proposal-reject:hover {
+  color: var(--danger);
+}
+
+.concept-meta {
+  margin-top: 4px;
+  font: 11px/16px ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.concept-meta[hidden] {
+  display: none;
+}
+
+/* Asset previews: files the agent attached to the concept (text, images,
+   .glb meshes), under the body. Grey palette background, no borders. Only
+   the mesh canvas, the tabs and an expanded card's text take the pointer;
+   the rest of the card still drags and selects through the canvas. */
+
+.asset-preview {
+  flex: none;
+  margin-top: 8px;
+}
+
+.asset-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.asset-tabs[hidden] {
+  display: none;
+}
+
+.asset-tab {
+  max-width: 100%;
+  padding: 2px 6px;
+  font: 11px/16px ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--text-muted);
+  background: var(--control);
+  border: none;
+  clip-path: var(--px-r5);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.asset-tab > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asset-tab:hover {
+  color: var(--text);
+}
+
+.asset-tab.active {
+  color: var(--text);
+  background: var(--control-hover);
+}
+
+/* 4:3 at the card's width; an expanded card gives it a fixed 200px. */
+.asset-view {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: var(--preview-background);
+  clip-path: var(--px-r5);
+}
+
+/* Clears the shown preview: a black 20px button in the view's top-right
+   corner, over the image, text or mesh. */
+.asset-clear {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: var(--control);
+  border: none;
+  clip-path: var(--px-r5);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.asset-clear:hover {
+  background: var(--control-hover);
+}
+
+.concept.expanded .asset-view {
+  aspect-ratio: auto;
+  height: 200px;
+}
+
+.asset-mesh {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.asset-mesh:active {
+  cursor: grabbing;
+}
+
+.asset-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.asset-text {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 6px 8px;
+  overflow: hidden;
+  font: 11px/16px ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--preview-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.concept.expanded .asset-text {
+  overflow-y: auto;
+  pointer-events: auto;
+  user-select: text;
+}
+
+.asset-error {
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--preview-text);
+}
+
+.asset-caption {
+  margin-top: 4px;
+  font: 11px/16px ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.concept.connect-target::after {
+  display: block;
+  --ring-color: var(--accent);
+  clip-path: var(--px-ring-10-4);
+}
+
+canvas.connecting {
+  cursor: crosshair;
+}
+
+/* Connections: SVG beneath the nodes, in node-layer coordinates */
+
+.connection-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.connection {
+  fill: none;
+  stroke: var(--connection);
+  stroke-width: var(--connection-thickness);
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Rectangle selection: a 2px square ring in the selection colour, on whole
+   screen pixels (src/tools/ToolManager.js). */
+.selection-rect {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 25;
+  background: var(--selection);
+  clip-path: var(--px-ring-0-2);
+  pointer-events: none;
+}
+
+.selection-rect[hidden] {
+  display: none;
+}
+
+/* Invisible, wider than the line, so it is easy to hover. */
+.connection-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: none; /* the scissors stand in for the cursor */
+}
+
+.node-layer.connecting .connection-hit {
+  pointer-events: none;
+}
+
+/* Red scissors over a hovered connection: the white icon as a mask. */
+.connection-scissors {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  width: 32px;
+  height: 32px;
+  background: var(--cut);
+  -webkit-mask: var(--icon) no-repeat;
+  mask: var(--icon) no-repeat;
+  pointer-events: none;
+}
+
+.connection-scissors[hidden] {
+  display: none;
+}
+
+.connection.preview {
+  stroke-dasharray: 10 8;
+}
+
+/* The open map's link to the commit row's action hook. */
+.connection.action {
+  stroke: var(--action);
+}
+
+.connection.proposed {
+  stroke: var(--proposal);
+  stroke-dasharray: 8 8;
+}
+
+/* Hooks: pills sticking out of a node edge, dot at the outer tip */
+
+.hook {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 5px 0 10px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--hook-text);
+  white-space: nowrap;
+  border: none;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+/* Fill on a clipped layer (same look as the card): clipping the pill itself
+   would also clip the dot's enlarged hit area. */
+.hook::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--hook);
+  clip-path: var(--px-r10);
+  pointer-events: none;
+}
+
+/* Dot first on the left side, so it points away from the card. */
+.hook-left {
+  flex-direction: row-reverse;
+  padding: 0 10px 0 5px;
+}
+
+/* Same ring as a selected card, scaled to the 20px pill. */
+.hook::after,
+.tool-button::after,
+.chat-toggle::after,
+.root-row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  display: none;
+  background: var(--ring-color);
+  pointer-events: none;
+}
+
+.hook.dragging {
+  cursor: grabbing;
+}
+
+.hook.dragging::after,
+.hook.connect-target::after {
+  display: block;
+  --ring-color: var(--selection);
+  clip-path: var(--px-ring-10-2);
+}
+
+.hook.connect-target::after {
+  --ring-color: var(--accent);
+}
+
+.hook-label {
+  max-width: 140px;
+  min-width: 1ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  outline: none;
+}
+
+.hook-label:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-faint);
+}
+
+/* A hook named "connection" (left blank) is just its dot in a 20px pill.
+   The label comes back while it is being renamed. */
+.hook-unnamed:not(:has(.hook-label[contenteditable='plaintext-only'])) {
+  padding: 0 5px;
+}
+
+.hook-unnamed .hook-label:not([contenteditable='plaintext-only']) {
+  display: none;
+}
+
+.hook-label[contenteditable='plaintext-only'] {
+  cursor: text;
+  text-overflow: clip;
+  user-select: text;
+}
+
+/* 10px, not 9: centred in the 20px pill it must land on a whole pixel. */
+.hook-dot {
+  position: relative;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  cursor: crosshair;
+}
+
+.hook-dot::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--hook-dot);
+  clip-path: var(--px-r5);
+}
+
+/* Larger hit area than the visible dot */
+.hook-dot::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+
+/* New-connection hooks: an empty "+" pill per side, drag only. Shown on the
+   hovered or expanded node, and on every node while a connection is dragged. */
+.hook-new {
+  cursor: crosshair;
+  visibility: hidden;
+}
+
+.hook-new .hook-label:empty::before {
+  font-weight: 600;
+}
+
+.node.hovered .hook-new,
+.node.expanded .hook-new,
+.node-layer.connecting .hook-new {
+  visibility: visible;
+}
+
+.hook-new:hover::after {
+  display: block;
+  --ring-color: var(--selection);
+  clip-path: var(--px-ring-10-2);
+}
+
+.node.ghost {
+  opacity: 0.45;
+  z-index: 2147483647;
+}
+
+.node.ghost * {
+  pointer-events: none;
+}
+
+/* Floating tool palette */
+
+/* Tool buttons float on their own at the top left of the canvas. */
+.tool-palette {
+  position: fixed;
+  top: 16px;
+  left: calc(var(--sidebar-width) + 16px);
+  display: flex;
+  gap: 8px;
+  user-select: none;
+}
+
+.tool-button,
+.chat-toggle {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  position: relative;
+  background: var(--panel);
+  border: none;
+  clip-path: var(--px-r10);
+  cursor: pointer;
+}
+
+/* The chat button's unread badge sits outside it: fill it with a clipped
+   layer instead of clipping the button. */
+.chat-toggle {
+  background: transparent;
+  clip-path: none;
+}
+
+.chat-toggle::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--panel);
+  clip-path: var(--px-r10);
+}
+
+.tool-button:hover {
+  background: var(--control-hover);
+}
+
+.chat-toggle:hover::before {
+  background: var(--control-hover);
+}
+
+.tool-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tool-button.active {
+  background: var(--control-hover);
+}
+
+.chat-toggle.active::before {
+  background: var(--control-hover);
+}
+
+.tool-button.active::after,
+.chat-toggle.active::after {
+  display: block;
+  --ring-color: var(--selection);
+  clip-path: var(--px-ring-10-2);
+}
+
+/* Vibe panel */
+
+/* Centred in the canvas on whole pixels: a translate(-50%) would land on a
+   half pixel whenever the width is odd. */
+.commit-panel {
+  position: fixed;
+  left: round(down, calc(var(--sidebar-width) + (100vw - var(--sidebar-width) - min(480px, 100vw - var(--sidebar-width) - 32px)) / 2), 1px);
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(480px, calc(100vw - var(--sidebar-width) - 32px));
+  box-sizing: border-box;
+  padding: 8px;
+  font-size: 13px;
+  color: var(--panel-text);
+  border: none;
+}
+
+/* The fill is a clipped layer, not the panel itself, so the action hook can
+   float above the top edge. */
+.commit-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--panel);
+  clip-path: var(--px-r10);
+  pointer-events: none;
+}
+
+/* The action hook: a card-style top hook centred on the panel's top edge,
+   floating 3px above it (20px pill + 3px gap). Dragging it, or dropping a
+   concept's connection on it, makes the open map's action link. */
+.commit-panel .action-hook {
+  top: -23px; /* left: centred on whole pixels by CommitPanel */
+  cursor: crosshair;
+}
+
+.commit-panel .action-hook[hidden] {
+  display: none;
+}
+
+.commit-panel .action-hook .hook-dot {
+  cursor: crosshair;
+}
+
+.commit-panel .action-hook:hover::after {
+  display: block;
+  --ring-color: var(--selection);
+  clip-path: var(--px-ring-10-2);
+}
+
+/* The action context: three rows above the button, shown while linked. */
+.action-row[hidden] {
+  display: none;
+}
+
+.action-context {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 6px 8px;
+  font: inherit;
+  line-height: 20px;
+  color: var(--text);
+  background: var(--input);
+  border: none;
+  outline: none;
+  resize: none;
+  clip-path: var(--px-r6);
+  caret-color: var(--accent);
+}
+
+.action-context:focus {
+  background: var(--control-hover);
+}
+
+.action-context::placeholder {
+  color: var(--text-faint);
+}
+
+.commit-row,
+.proposal-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.proposal-row {
+  padding: 2px 4px 8px;
+  color: var(--proposal);
+}
+
+.proposal-row[hidden] {
+  display: none;
+}
+
+.proposal-count {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.proposal-message {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.host-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  clip-path: var(--px-r4);
+  background: var(--text-faint);
+}
+
+.status-dot[data-state='online'] {
+  background: var(--success);
+}
+
+.status-dot[data-state='waiting'] {
+  background: var(--proposal);
+}
+
+.status-dot[data-state='offline'] {
+  background: var(--danger);
+}
+
+.panel-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--control);
+  border: none;
+  clip-path: var(--px-r6);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.panel-button:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+
+.panel-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.commit-button:not(:disabled) {
+  color: var(--on-primary);
+  background: var(--primary);
+}
+
+.pending-badge {
+  min-width: 18px;
+  padding: 2px 5px;
+  line-height: 16px;
+  font-size: 11px;
+  text-align: center;
+  color: var(--primary);
+  background: var(--on-primary);
+  clip-path: var(--px-r10); /* half its 20px height: a full pill */
+}
+
+.pending-badge[hidden] {
+  display: none;
+}
+
+/* Action mode: bright green, black text, a play icon instead of the badge. */
+.commit-button.action-mode:not(:disabled) {
+  color: var(--action-text);
+  background: var(--action);
+}
+
+.commit-button.action-mode:hover:not(:disabled) {
+  background: var(--action-hover);
+}
+
+/* The white icon as a mask over the button's text colour. */
+.action-play {
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: var(--icon) center / 16px 16px no-repeat;
+}
+
+.action-play[hidden] {
+  display: none;
+}
+
+.proposal-row .panel-button {
+  padding: 4px 10px;
+  font-size: 11px;
+}
+
+/* Chat with the agent */
+
+.chat-toggle {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+}
+
+.chat-unread {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  padding: 1px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--on-primary);
+  background: var(--primary);
+  clip-path: var(--px-r7);
+}
+
+.chat-unread[hidden] {
+  display: none;
+}
+
+.chat-panel {
+  position: fixed;
+  top: 72px;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100vw - 32px));
+  box-sizing: border-box;
+  font-size: 13px;
+  color: var(--panel-text);
+  background: var(--panel);
+  border: none;
+  clip-path: var(--px-r10);
+  overflow: hidden;
+}
+
+.chat-panel[hidden] {
+  display: none;
+}
+
+.chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  font-weight: 600;
+}
+
+.chat-close {
+  padding: 0 4px;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.chat-close:hover {
+  color: var(--text);
+}
+
+.chat-log {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.chat-message {
+  max-width: 85%;
+  padding: 7px 10px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  clip-path: var(--px-r10);
+}
+
+.chat-message.from-user {
+  clip-path: var(--px-bubble-user);
+  align-self: flex-end;
+  color: var(--on-primary);
+  background: var(--primary);
+}
+
+.chat-message.from-agent {
+  clip-path: var(--px-bubble-agent);
+  align-self: flex-start;
+  background: var(--control);
+  border: none;
+}
+
+.chat-message.from-system {
+  align-self: center;
+  max-width: 100%;
+  padding: 0;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.chat-permissions:empty {
+  display: none;
+}
+
+.chat-permissions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.permission-card {
+  padding: 10px;
+  background: var(--proposal-background);
+  border: none;
+  clip-path: var(--px-r8);
+}
+
+.permission-title {
+  font-weight: 600;
+  color: var(--proposal);
+}
+
+.permission-summary {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.permission-preview {
+  max-height: 120px;
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  overflow: auto;
+  font: 11px/16px ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--panel-text);
+  background: var(--input);
+  clip-path: var(--px-r5);
+}
+
+.permission-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.permission-actions .panel-button {
+  padding: 4px 10px;
+  font-size: 11px;
+}
+
+.permission-actions .allow {
+  color: var(--on-primary);
+  background: var(--allow);
+}
+
+.permission-actions .deny:hover {
+  color: var(--danger);
+}
+
+.chat-form {
+  margin: 0;
+  padding: 10px 12px 12px;
+}
+
+.chat-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 10px;
+  font: inherit;
+  color: var(--text);
+  background: var(--input);
+  border: none;
+  clip-path: var(--px-r6);
+  outline: none;
+  resize: none;
+}
+
+.chat-input:focus {
+  background: var(--control-hover);
+}
+
+/* Nodes of other roots are hidden; this must beat .concept.expanded. */
+.node[hidden] {
+  display: none;
+}
+
+/* Sidebar: root concepts (workspaces) */
+
+.sidebar {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  width: var(--sidebar-width);
+  padding: 12px 10px;
+  font-size: 13px;
+  color: var(--panel-text);
+  background: var(--panel);
+}
+
+.sidebar-new {
+  justify-content: center;
+  color: var(--new-map-text);
+  background: var(--new-map);
+}
+
+.sidebar-new:hover:not(:disabled) {
+  background: var(--new-map);
+  filter: brightness(1.2);
+}
+
+.root-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+/* Each concept map is a plain filled button, like "Vibe". */
+.root-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 7px 12px;
+  font-weight: 600;
+  color: var(--map-text);
+  background: var(--map);
+  clip-path: var(--px-r6);
+  cursor: pointer;
+  user-select: none;
+}
+
+.root-row:hover {
+  filter: brightness(1.2);
+}
+
+.root-row.active {
+  color: var(--map-active-text);
+  background: var(--map-active);
+}
+
+.root-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.root-title.untitled {
+  font-style: italic;
+  opacity: 0.75;
+}
+
+.root-pending {
+  flex: none;
+  min-width: 16px;
+  padding: 2px 5px;
+  line-height: 16px;
+  font-size: 11px;
+  text-align: center;
+  color: var(--map-active-text);
+  background: var(--proposal);
+  clip-path: var(--px-r7);
+}
+
+/* Agent-proposed concept map: amber ring. */
+.root-row {
+  position: relative;
+}
+
+.root-row.proposed {
+  flex-wrap: wrap;
+  color: var(--proposal);
+}
+
+.root-row.proposed::after {
+  display: block;
+  --ring-color: var(--proposal);
+  clip-path: var(--px-ring-6-2);
+}
+
+.root-actions {
+  display: flex;
+  flex-basis: 100%;
+  gap: 6px;
+}
+
+.root-actions button {
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--control);
+  border: none;
+  clip-path: var(--px-r5);
+  cursor: pointer;
+}
+
+.root-actions [data-action='accept']:hover {
+  color: var(--success);
+}
+
+.root-actions [data-action='reject']:hover {
+  color: var(--danger);
+}
+
+.root-input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 4px;
+  font: inherit;
+  color: var(--text);
+  background: var(--input);
+  border: none;
+  clip-path: var(--px-r4);
+  outline: none;
+}
+
+/* PNG icons (src/ui/icons.js), drawn at their native size (32x32, or 16x16
+   for the small variants; set by the img's width/height). */
+.icon {
+  display: block;
+  flex: none;
+  pointer-events: none;
+  user-select: none;
+}
+
+.sidebar-new {
+  padding: 6px 12px;
+}
+
+/* Dry pixels: no antialiasing on vector shapes, crisp image scaling. */
+svg,
+svg * {
+  shape-rendering: crispEdges;
+}
+
+img {
+  image-rendering: pixelated;
+}
+
+/* Fields sit on the panel/row fill rather than their own. */
+.chat-input,
+.root-input,
+.permission-preview {
+  background: transparent;
+}
+
+.root-input {
+  color: inherit;
+}
+
+/* Labels and badges inside buttons are inline-blocks: exact box sizes (an
+   inline badge's padding would grow the line box to an odd height) and a
+   width that src/pixelSnap.js can round to whole pixels. */
+.panel-button > span,
+.root-actions button > span,
+.concept-proposal button > span {
+  display: inline-block;
+}
+
+/* Square, flat scrollbars (native thin ones are rounded and antialiased). */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar);
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+.chat-input::placeholder,
+.root-input::placeholder {
+  color: var(--text-faint);
+}
+
+/* Project button (top of the sidebar) and its panel, src/ui/ProjectButton.js */
+
+.project-button {
+  flex: none;
+  justify-content: flex-start;
+  min-width: 0;
+  background: var(--map);
+}
+
+.project-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.project-panel {
+  position: fixed;
+  top: 12px;
+  left: calc(var(--sidebar-width) + 12px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - var(--sidebar-width) - 24px));
+  max-height: calc(100vh - 24px);
+  padding: 14px;
+  font-size: 13px;
+  color: var(--panel-text);
+  background: var(--panel);
+  clip-path: var(--px-r10);
+}
+
+.project-panel[hidden] {
+  display: none;
+}
+
+.project-heading,
+.project-label {
+  font-weight: 600;
+}
+
+.project-label {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.project-form {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+}
+
+.project-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  font: inherit;
+  color: var(--text);
+  background: var(--input);
+  border: none;
+  clip-path: var(--px-r6);
+  outline: none;
+}
+
+.project-input:focus {
+  background: var(--control-hover);
+}
+
+.project-input::placeholder {
+  color: var(--text-faint);
+}
+
+.project-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.project-error {
+  min-width: 0;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.project-error.info {
+  color: var(--text-faint);
+}
+
+.project-error[hidden] {
+  display: none;
+}
+
+.project-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+/* Recent projects look like the concept-map rows. */
+.project-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 12px;
+  color: var(--map-text);
+  background: var(--map);
+  clip-path: var(--px-r6);
+  cursor: pointer;
+}
+
+.project-row:hover {
+  filter: brightness(1.2);
+}
+
+.project-row.active {
+  color: var(--map-active-text);
+  background: var(--map-active);
+}
+
+.project-row-name {
+  font-weight: 600;
+}
+
+.project-row-path {
+  font-size: 11px;
+  opacity: 0.75;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.project-hint code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+/* The panel is black, so its field and buttons take the concept-map fills. */
+.project-panel .project-input,
+.project-panel .project-browse {
+  color: var(--map-text);
+  background: var(--map);
+}
+
+.project-panel .project-input:focus {
+  filter: brightness(1.2);
+}
+
+.project-panel .project-open {
+  color: var(--new-map-text);
+  background: var(--new-map);
+}
+
+.project-panel .panel-button:hover:not(:disabled) {
+  filter: brightness(1.2);
+}
